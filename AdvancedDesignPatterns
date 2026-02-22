@@ -1,0 +1,382 @@
+using System;
+using System.IO;
+using System.Text;
+using System.Text.Json;
+using System.Threading;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace FullAdvancedDesignPatterns
+{
+    // ============================================================
+    // ======================= SINGLETON ===========================
+    // ============================================================
+
+    public enum LogLevel
+    {
+        INFO = 1,
+        WARNING = 2,
+        ERROR = 3
+    }
+
+    public class LoggerConfig
+    {
+        public string LogFilePath { get; set; }
+        public LogLevel LogLevel { get; set; }
+        public long MaxFileSizeBytes { get; set; }
+    }
+
+    public sealed class Logger
+    {
+        private static readonly Lazy<Logger> _instance =
+            new Lazy<Logger>(() => new Logger());
+
+        private readonly object _lock = new object();
+
+        private string _filePath;
+        private LogLevel _currentLevel;
+        private long _maxFileSize;
+
+        private Logger()
+        {
+            LoadConfig();
+        }
+
+        public static Logger Instance => _instance.Value;
+
+        private void LoadConfig()
+        {
+            if (!File.Exists("loggerconfig.json"))
+            {
+                var config = new LoggerConfig
+                {
+                    LogFilePath = "log.txt",
+                    LogLevel = LogLevel.INFO,
+                    MaxFileSizeBytes = 10000
+                };
+
+                File.WriteAllText("loggerconfig.json",
+                    JsonSerializer.Serialize(config,
+                    new JsonSerializerOptions { WriteIndented = true }));
+            }
+
+            var json = File.ReadAllText("loggerconfig.json");
+            var cfg = JsonSerializer.Deserialize<LoggerConfig>(json);
+
+            _filePath = cfg.LogFilePath;
+            _currentLevel = cfg.LogLevel;
+            _maxFileSize = cfg.MaxFileSizeBytes;
+        }
+
+        public void SetLogLevel(LogLevel level)
+        {
+            _currentLevel = level;
+        }
+
+        public void Log(string message, LogLevel level)
+        {
+            if (level < _currentLevel) return;
+
+            string formatted =
+                $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} [{level}] {message}";
+
+            lock (_lock)
+            {
+                RotateIfNeeded();
+                File.AppendAllText(_filePath, formatted + Environment.NewLine);
+            }
+
+            Console.WriteLine(formatted);
+        }
+
+        private void RotateIfNeeded()
+        {
+            if (!File.Exists(_filePath)) return;
+
+            FileInfo info = new FileInfo(_filePath);
+            if (info.Length >= _maxFileSize)
+            {
+                string newName =
+                    "log_" + DateTime.Now.ToString("yyyyMMddHHmmss") + ".txt";
+
+                File.Move(_filePath, newName);
+            }
+        }
+    }
+
+    public class LogReader
+    {
+        public static void ReadByLevel(LogLevel level)
+        {
+            if (!File.Exists("log.txt")) return;
+
+            var lines = File.ReadAllLines("log.txt")
+                            .Where(l => l.Contains($"[{level}]"));
+
+            foreach (var line in lines)
+                Console.WriteLine(line);
+        }
+
+        public static void ReadByTime(DateTime from)
+        {
+            if (!File.Exists("log.txt")) return;
+
+            var lines = File.ReadAllLines("log.txt");
+
+            foreach (var line in lines)
+            {
+                if (DateTime.TryParse(line.Substring(0, 19), out DateTime time))
+                {
+                    if (time >= from)
+                        Console.WriteLine(line);
+                }
+            }
+        }
+    }
+
+    // ============================================================
+    // ======================== BUILDER ============================
+    // ============================================================
+
+    public class ReportStyle
+    {
+        public string BackgroundColor { get; set; }
+        public string FontColor { get; set; }
+        public int FontSize { get; set; }
+    }
+
+    public interface IReportBuilder
+    {
+        void SetHeader(string header);
+        void AddSection(string name, string content);
+        void SetFooter(string footer);
+        void SetStyle(ReportStyle style);
+        string GetReport();
+    }
+
+    public class TextReportBuilder : IReportBuilder
+    {
+        private StringBuilder _sb = new();
+        private ReportStyle _style;
+
+        public void SetHeader(string header)
+        {
+            _sb.AppendLine("=== " + header + " ===");
+        }
+
+        public void AddSection(string name, string content)
+        {
+            _sb.AppendLine($"\n[{name}]");
+            _sb.AppendLine(content);
+        }
+
+        public void SetFooter(string footer)
+        {
+            _sb.AppendLine("\n--- " + footer + " ---");
+        }
+
+        public void SetStyle(ReportStyle style)
+        {
+            _style = style;
+            _sb.AppendLine($"Style: FontSize={style.FontSize}");
+        }
+
+        public string GetReport()
+        {
+            return _sb.ToString();
+        }
+    }
+
+    public class HtmlReportBuilder : IReportBuilder
+    {
+        private StringBuilder _html = new();
+
+        public void SetHeader(string header)
+        {
+            _html.AppendLine($"<h1>{header}</h1>");
+        }
+
+        public void AddSection(string name, string content)
+        {
+            _html.AppendLine($"<h2>{name}</h2><p>{content}</p>");
+        }
+
+        public void SetFooter(string footer)
+        {
+            _html.AppendLine($"<footer>{footer}</footer>");
+        }
+
+        public void SetStyle(ReportStyle style)
+        {
+            _html.AppendLine(
+                $"<style>body{{background:{style.BackgroundColor};color:{style.FontColor};font-size:{style.FontSize}px;}}</style>");
+        }
+
+        public string GetReport()
+        {
+            return "<html><body>" + _html.ToString() + "</body></html>";
+        }
+    }
+
+    public class ReportDirector
+    {
+        public void Construct(IReportBuilder builder)
+        {
+            builder.SetHeader("Enterprise Report 2026");
+            builder.AddSection("Sales", "Growth +30%");
+            builder.AddSection("Finance", "Net profit +18%");
+            builder.SetFooter("Confidential");
+        }
+    }
+
+    // ============================================================
+    // ======================= PROTOTYPE ===========================
+    // ============================================================
+
+    public class Skill : ICloneable
+    {
+        public string Name { get; set; }
+        public int Power { get; set; }
+
+        public object Clone()
+        {
+            return MemberwiseClone();
+        }
+    }
+
+    public class Weapon : ICloneable
+    {
+        public string Name { get; set; }
+        public int Damage { get; set; }
+
+        public object Clone()
+        {
+            return MemberwiseClone();
+        }
+    }
+
+    public class Armor : ICloneable
+    {
+        public string Name { get; set; }
+        public int Defense { get; set; }
+
+        public object Clone()
+        {
+            return MemberwiseClone();
+        }
+    }
+
+    public class Character : ICloneable
+    {
+        public string Name { get; set; }
+        public int Health { get; set; }
+        public Weapon Weapon { get; set; }
+        public Armor Armor { get; set; }
+        public List<Skill> Skills { get; set; } = new();
+
+        public object Clone()
+        {
+            return new Character
+            {
+                Name = this.Name,
+                Health = this.Health,
+                Weapon = (Weapon)this.Weapon.Clone(),
+                Armor = (Armor)this.Armor.Clone(),
+                Skills = this.Skills.Select(s => (Skill)s.Clone()).ToList()
+            };
+        }
+    }
+
+    // ============================================================
+    // ========================= PROGRAM ===========================
+    // ============================================================
+
+    class Program
+    {
+        static void Main()
+        {
+            Console.WriteLine("1 - Singleton");
+            Console.WriteLine("2 - Builder");
+            Console.WriteLine("3 - Prototype");
+
+            string choice = Console.ReadLine();
+
+            switch (choice)
+            {
+                case "1": RunSingleton(); break;
+                case "2": RunBuilder(); break;
+                case "3": RunPrototype(); break;
+            }
+
+            Console.ReadKey();
+        }
+
+        static void RunSingleton()
+        {
+            var logger = Logger.Instance;
+
+            Thread t1 = new Thread(() =>
+                logger.Log("Thread1 INFO", LogLevel.INFO));
+
+            Thread t2 = new Thread(() =>
+                logger.Log("Thread2 ERROR", LogLevel.ERROR));
+
+            t1.Start();
+            t2.Start();
+            t1.Join();
+            t2.Join();
+
+            Console.WriteLine("\nFiltered ERROR logs:");
+            LogReader.ReadByLevel(LogLevel.ERROR);
+        }
+
+        static void RunBuilder()
+        {
+            Console.WriteLine("1 - Text");
+            Console.WriteLine("2 - HTML");
+
+            string format = Console.ReadLine();
+
+            IReportBuilder builder =
+                format == "2" ? new HtmlReportBuilder()
+                              : new TextReportBuilder();
+
+            builder.SetStyle(new ReportStyle
+            {
+                BackgroundColor = "white",
+                FontColor = "black",
+                FontSize = 14
+            });
+
+            new ReportDirector().Construct(builder);
+
+            string report = builder.GetReport();
+            Console.WriteLine(report);
+
+            File.WriteAllText("report_output.txt", report);
+        }
+
+        static void RunPrototype()
+        {
+            var hero = new Character
+            {
+                Name = "Knight",
+                Health = 200,
+                Weapon = new Weapon { Name = "Sword", Damage = 40 },
+                Armor = new Armor { Name = "Steel Armor", Defense = 30 },
+                Skills = new List<Skill>
+                {
+                    new Skill { Name = "Slash", Power = 10 },
+                    new Skill { Name = "Shield Block", Power = 5 }
+                }
+            };
+
+            var clone = (Character)hero.Clone();
+            clone.Weapon.Name = "Magic Sword";
+            clone.Skills[0].Name = "Fire Slash";
+
+            Console.WriteLine("Original weapon: " + hero.Weapon.Name);
+            Console.WriteLine("Cloned weapon: " + clone.Weapon.Name);
+        }
+    }
+}
